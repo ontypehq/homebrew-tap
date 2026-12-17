@@ -1,0 +1,65 @@
+name: Update OnType Cask
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: update-cask
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Sparkle appcast and update Casks/ontype.rb
+        run: |
+          python3 - <<'PY'
+          import hashlib, pathlib, re, urllib.request, xml.etree.ElementTree as ET
+
+          cask_path = pathlib.Path("Casks/ontype.rb")
+          cask = cask_path.read_text()
+          current = re.search(r'version "([^"]+)"', cask).group(1)
+
+          xml_data = urllib.request.urlopen("https://assets.appsolve.ai/appcast-arm64.xml").read()
+          root = ET.fromstring(xml_data)
+          ns = {"sparkle": "http://www.andymatuschak.org/xml-namespaces/sparkle"}
+          item = root.find("./channel/item")
+          latest = item.findtext("sparkle:shortVersionString", namespaces=ns)
+          dmg_url = item.find("enclosure").attrib["url"]
+
+          print(f"Current: {current}, Latest: {latest}, URL: {dmg_url}")
+          if latest == current:
+              print("Already up to date.")
+              raise SystemExit(0)
+
+          h = hashlib.sha256()
+          with urllib.request.urlopen(dmg_url) as r:
+              while chunk := r.read(1024 * 1024):
+                  h.update(chunk)
+          sha = h.hexdigest()
+
+          updated = re.sub(r'version "[^"]+"', f'version "{latest}"', cask, count=1)
+          updated = re.sub(r'sha256 "[0-9a-f]+"', f'sha256 "{sha}"', updated, count=1)
+          cask_path.write_text(updated)
+          print(f"Updated cask to {latest} ({sha})")
+          PY
+
+      - name: Commit and push if updated
+        run: |
+          if git diff --quiet Casks/ontype.rb; then
+            echo "No changes."
+            exit 0
+          fi
+          VERSION=$(grep -oE 'version "[^"]+"' Casks/ontype.rb | cut -d'"' -f2)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/ontype.rb
+          git commit -m "Update ontype to ${VERSION}"
+          git push
