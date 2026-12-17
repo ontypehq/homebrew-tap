@@ -2,8 +2,7 @@ cask "ontype" do
   version "3.0.7"
   sha256 "cae77a033651b74ea2689e5f52d48c330856920c41119fb1c7e5cd8651b10060"
 
-  url "https://assets.appsolve.ai/releases/OnType-#{version}-arm64.dmg",
-      verified: "assets.appsolve.ai/"
+  url "https://assets.appsolve.ai/releases/OnType-#{version}-arm64.dmg"
   name "OnType"
   desc "Native Swift push-to-talk voice input with agent-native config"
   homepage "https://getontype.app/"
