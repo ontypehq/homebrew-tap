@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: update-cask
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -15,22 +15,35 @@ permissions:
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check Sparkle appcast and update Casks/ontype.rb
         run: |
           python3 - <<'PY'
           import hashlib, pathlib, re, urllib.request, xml.etree.ElementTree as ET
 
+          # Cloudflare blocks Python-urllib's default User-Agent with HTTP 403.
+          USER_AGENT = "ontype-homebrew-tap/1.0"
+          APPCAST_URL = "https://assets.appsolve.ai/appcast-arm64.xml"
+
+          def open_url(url: str):
+              req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+              return urllib.request.urlopen(req, timeout=30)
+
           cask_path = pathlib.Path("Casks/ontype.rb")
           cask = cask_path.read_text()
           current = re.search(r'version "([^"]+)"', cask).group(1)
 
-          xml_data = urllib.request.urlopen("https://assets.appsolve.ai/appcast-arm64.xml").read()
+          with open_url(APPCAST_URL) as r:
+              xml_data = r.read()
           root = ET.fromstring(xml_data)
           ns = {"sparkle": "http://www.andymatuschak.org/xml-namespaces/sparkle"}
-          item = root.find("./channel/item")
+          item = next(
+              it for it in root.findall("./channel/item")
+              if it.find("sparkle:channel", ns) is None
+          )
           latest = item.findtext("sparkle:shortVersionString", namespaces=ns)
           dmg_url = item.find("enclosure").attrib["url"]
 
@@ -40,7 +53,7 @@ jobs:
               raise SystemExit(0)
 
           h = hashlib.sha256()
-          with urllib.request.urlopen(dmg_url) as r:
+          with open_url(dmg_url) as r:
               while chunk := r.read(1024 * 1024):
                   h.update(chunk)
           sha = h.hexdigest()
